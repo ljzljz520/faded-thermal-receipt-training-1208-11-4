@@ -1,0 +1,18 @@
+{
+  "name": "thermal-receipt-fade-bench",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Training bench for thermal receipt character-fade prediction: played/sharded/distributed seat layouts vs centralized reference, with retrain-on-copy and fade-grade validation.",
+  "scripts": {
+    "start": "node web/server.ts",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "bench": "node bench/bench.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "engines": { "node": ">=20" },
+  "devDependencies": {
+    "typescript": "^5.6.0",
+    "@types/node": "^22.0.0"
+  }
+}

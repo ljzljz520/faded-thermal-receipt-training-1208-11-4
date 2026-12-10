@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>热敏小票褪色训练台</title>
+<link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+<header class="topbar">
+  <div class="title">
+    <h1>热敏小票字迹褪色 · 训练台</h1>
+    <span class="sub">thermal receipt fade bench</span>
+  </div>
+  <div class="stats" id="topstats">
+    <span class="chip" id="chip-rows">— 行</span>
+    <span class="chip" id="chip-pairs">— 组配对</span>
+    <span class="chip" id="chip-tol">容差 &lt; 0.0006</span>
+    <span class="chip" id="chip-budget">12s / 4 核</span>
+  </div>
+</header>
+
+<main>
+  <!-- 1. Layout + distributed training -->
+  <section class="card" id="panel-layout">
+    <div class="card-head">
+      <h2>① 样本分布 · 分布式训练</h2>
+      <span class="hint">把发淡字样集中塞给一个席位，或均匀打散到三个席位并行训</span>
+    </div>
+    <div class="row">
+      <div class="seg" id="layout-seg">
+        <button data-kind="pooled" class="active">集中 (全给 1 席)</button>
+        <button data-kind="sharded">均匀 (三席打散)</button>
+        <button data-kind="skewed">偏斜 (淡字归 1 席)</button>
+      </div>
+      <button class="primary" id="btn-train">开始训练 (4 轮)</button>
+    </div>
+    <div class="seat-grid" id="seat-grid"></div>
+    <div class="layout-note" id="layout-note">同一全局批次 · 同一初始权重 · 4 轮参数更新</div>
+  </section>
+
+  <!-- 2. Compare distributed vs centralized -->
+  <section class="card" id="panel-compare">
+    <div class="card-head">
+      <h2>② 分布式 vs 集中参考 · 逐项得分</h2>
+      <span class="hint">去淡字留出集逐条对比</span>
+    </div>
+    <div class="compare-bar" id="compare-bar">
+      <div class="metric"><span class="k">最大逐项差</span><span class="v" id="cmp-max">—</span></div>
+      <div class="metric"><span class="k">平均差</span><span class="v" id="cmp-mean">—</span></div>
+      <div class="metric"><span class="k">超容差项</span><span class="v" id="cmp-over">—</span></div>
+      <div class="metric"><span class="k">参考 / 分布式 用时</span><span class="v" id="cmp-ms">—</span></div>
+      <div class="verdict" id="cmp-verdict">待运行</div>
+    </div>
+    <div class="pred-cols" id="pred-cols"></div>
+  </section>
+
+  <!-- 3. Reprint retrain -->
+  <section class="card" id="panel-reprint">
+    <div class="card-head">
+      <h2>③ 复照重训 · 只更正两行</h2>
+      <span class="hint">同原号清晰票，标注员只改 2 行；另 6 行不得重复放大</span>
+    </div>
+    <div class="row">
+      <div class="seg" id="fix-seg"></div>
+      <button class="primary" id="btn-reprint">按变更前权重截面重训</button>
+      <label class="toggle"><input type="checkbox" id="chk-nomask" /> 忽略已消费台账（对照）</label>
+    </div>
+    <div class="reprint-grid" id="reprint-grid"></div>
+    <div class="reprint-summary" id="reprint-summary"></div>
+  </section>
+
+  <!-- 4. Grade validation -->
+  <section class="card" id="panel-validate">
+    <div class="card-head">
+      <h2>④ 三种淡化等级验证</h2>
+      <span class="hint">等级 1 验可用行 · 等级 2 验需核行 · 等级 3 验最低识别分</span>
+    </div>
+    <div class="grade-grid" id="grade-grid"></div>
+  </section>
+
+  <!-- 5. Speed -->
+  <section class="card" id="panel-speed">
+    <div class="card-head">
+      <h2>⑤ 训练速度</h2>
+      <span class="hint">四核 · 2400 行 · 上限 12 秒</span>
+    </div>
+    <div class="row">
+      <label class="cores">核心数
+        <select id="core-select">
+          <option>1</option><option>2</option><option>3</option>
+          <option selected>4</option>
+        </select>
+      </label>
+      <button class="primary" id="btn-bench">跑满 4 轮基准</button>
+    </div>
+    <div class="speed-bar" id="speed-bar"><span class="speed-fill" id="speed-fill"></span></div>
+    <div class="speed-text" id="speed-text">待运行</div>
+  </section>
+</main>
+
+<footer>
+  <span>确定性可复现 · 种子固定 · 指标实算</span>
+</footer>
+
+<script type="module" src="/app.js"></script>
+</body>
+</html>
