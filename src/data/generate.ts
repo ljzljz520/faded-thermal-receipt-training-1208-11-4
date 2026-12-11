@@ -9,6 +9,9 @@
 import {
   LINES_PER_RECEIPT,
   NUM_PAIRS,
+  NUM_CALIBRATION_SETS,
+  CALIBRATION_PAPERS,
+  CALIBRATION_FAINT_SET,
   type FadeGrade,
 } from "../core/config.ts";
 import { fadeGlyph } from "../core/fade.ts";
@@ -44,12 +47,13 @@ function lineGrades(rng: Rng): FadeGrade[] {
   return shuffled(grades, rng);
 }
 
-function buildRow(
+export function buildRow(
   receiptId: number,
   li: number,
   text: string,
   grade: FadeGrade,
   aged: number,
+  salt = 0,
 ): LineRow {
   const chars = text.split("");
   const glyphs = new Float32Array(chars.length * 25);
@@ -57,7 +61,7 @@ function buildRow(
   let inkSum = 0;
   for (let ci = 0; ci < chars.length; ci++) {
     const ch = chars[ci]!;
-    const f = fadeGlyph(ch, grade, hashSeed(receiptId, li, ci), aged);
+    const f = fadeGlyph(ch, grade, hashSeed(receiptId, li, ci, salt), aged);
     labels.push(charIndex(ch));
     inkSum += f.survival;
     glyphs.set(f.ink, ci * 25);
@@ -165,4 +169,94 @@ export function reprintSlip(
     groupId: original.groupId,
     copyOf: original.id,
   };
+}
+
+// --- re-scan intake (补扫受理) --------------------------------------------
+//
+// The archivist submits re-shot, human-confirmed-character lines. A submission
+// is a clean (grade 1) line on the ORIGINAL paper, with the same
+// (receiptId, lineIndex) key as the sheet it was re-photographed from, so a
+// consumer can tell a fresh sample (new key) from a corrected, already-seen one.
+
+/** One submitted calibration line: a clear, human-confirmed re-shot of an
+ *  existing receipt line. */
+export interface CalibrationLine {
+  readonly setIndex: number;
+  readonly receiptId: number;
+  readonly lineIndex: number;
+  readonly text: string;
+  readonly row: LineRow;
+  /** Which human fade grade the source line was originally tagged with. */
+  readonly sourceGrade: FadeGrade;
+  /** True when this set is a second exposure of an already-photographed paper. */
+  readonly isSecondExposure: boolean;
+  /** True for the deliberately faint set (drives the one-row tail batch). */
+  readonly isFaint: boolean;
+}
+
+/**
+ * The 30 calibration image sets, each carrying its clarity/grade tag. 29
+ * distinct papers plus ONE second exposure of the first paper at the same line
+ * (`copyOf`/duplicate key), so the batch contains a genuine "同纸两次曝光" pair.
+ * Text comes from the paired training sheet; the submitted glyphs are clean
+ * re-shots. The faint set prints at the faintest grade so the incremental plan,
+ * which isolates the lowest-survival row, ends on a single very faint tail row.
+ */
+export function generateCalibrationSets(
+  pairs: readonly Receipt[],
+): CalibrationLine[] {
+  if (pairs.length < CALIBRATION_PAPERS) {
+    throw new Error(`need at least ${CALIBRATION_PAPERS} paired sheets`);
+  }
+  const lines: CalibrationLine[] = [];
+  const seen = new Set<string>();
+  for (let s = 0; s < NUM_CALIBRATION_SETS; s++) {
+    // Sets 0..28 -> papers 0..28; the last set is a second exposure of paper 0's
+    // first line (same physical paper, shot again).
+    const paper = s < CALIBRATION_PAPERS ? s : 0;
+    const li = s < CALIBRATION_PAPERS ? s % 8 : 0;
+    const orig = pairs[paper]!;
+    const src = orig.rows[li]!;
+    const grade: FadeGrade = s === CALIBRATION_FAINT_SET ? 3 : 1;
+    const key = `${orig.id}:${li}`;
+    const row = buildRow(orig.id, li, src.text, grade, 0, hashSeed("calib", s));
+    lines.push({
+      setIndex: s,
+      receiptId: orig.id,
+      lineIndex: li,
+      text: src.text,
+      row,
+      sourceGrade: grade,
+      isSecondExposure: seen.has(key),
+      isFaint: s === CALIBRATION_FAINT_SET,
+    });
+    seen.add(key);
+  }
+  return lines;
+}
+
+export interface IntakeBatch {
+  readonly receiptId: number;
+  readonly rows: LineRow[];
+}
+
+/** A press of 200 re-shot images arriving at once. `base` continues the id space
+ *  above the hold-out so a wave never collides with training data. */
+export function generateIntakeWave(
+  count: number,
+  base = 100_000,
+  seed = 5150,
+  linesPer = 4,
+): IntakeBatch[] {
+  const out: IntakeBatch[] = [];
+  for (let k = 0; k < count; k++) {
+    const id = base + k;
+    const rng = mulberry32(hashSeed("intake", seed, k));
+    const rows: LineRow[] = [];
+    for (let li = 0; li < linesPer; li++) {
+      rows.push(buildRow(id, li, lineText(rng), 1, 0, hashSeed("intakeglyph", seed, k)));
+    }
+    out.push({ receiptId: id, rows });
+  }
+  return out;
 }

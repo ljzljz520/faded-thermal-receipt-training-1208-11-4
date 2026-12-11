@@ -9,6 +9,11 @@
 //   POST /api/reprint {correctedLines} reprint retrain trace
 //   GET  /api/predict?layout=sharded    per-glyph hold-out predictions
 //   POST /api/bench {cores}            full pipeline timing
+//   GET  /api/intake                   calibration sets + recognition threshold
+//   POST /api/intake/compare {}        centralized vs 2-seat incremental check
+//   POST /api/intake/submit {sets}     submit confirmed re-shot lines
+//   POST /api/intake/wave {count}      200-image concurrency stress
+//   GET  /api/dispatch                 current re-scan work orders
 //   *    /                            static UI
 
 import { createServer } from "node:http";
@@ -17,7 +22,8 @@ import { fileURLToPath } from "node:url";
 import { dirname, join, normalize } from "node:path";
 import { BenchService } from "../src/ml/service.ts";
 import { runBench } from "../bench/bench.ts";
-import { SPEED_BUDGET_MS, SCORE_TOLERANCE, TRAIN_ROWS, NUM_PAIRS, SEATS, FADE_GRADES } from "../src/core/config.ts";
+import { SPEED_BUDGET_MS, SCORE_TOLERANCE, TRAIN_ROWS, NUM_PAIRS, SEATS, FADE_GRADES, INTAKE_BUDGET_MS, INTAKE_WAVE, RECOGNITION_THRESHOLD, INCREMENTAL_SCORE_TOLERANCE } from "../src/core/config.ts";
+import { prepareRow } from "../src/ml/model.ts";
 
 const memoryCache: { svc?: BenchService; trained?: Map<string, ReturnType<BenchService["reference"]>> } = {};
 
@@ -157,6 +163,68 @@ export function createBenchServer(): import("node:http").Server {
         const cores = body.cores ?? 4;
         const r = await runBench(cores);
         return json(res, 200, r);
+      }
+
+      // --- re-scan intake (补扫受理窗口) -----------------------------------
+      if (p === "/api/intake") {
+        const svc = getService();
+        return json(res, 200, {
+          sets: svc.calibrationSets(),
+          threshold: RECOGNITION_THRESHOLD,
+          tolerance: INCREMENTAL_SCORE_TOLERANCE,
+          budgetMs: INTAKE_BUDGET_MS,
+          wave: INTAKE_WAVE,
+          state: svc.intakeState(),
+        });
+      }
+
+      if (p === "/api/intake/compare" && req.method === "POST") {
+        const svc = getService();
+        const body = (await readBody(req)) as { seats?: number; tailSize?: number };
+        const rep = await svc.incrementalCheck(body);
+        // Trim the heavy weight arrays out of the JSON response; the page only
+        // needs the aggregate numbers and the dispatched boxes.
+        return json(res, 200, {
+          steps: rep.steps,
+          rows: rep.rows,
+          tailSize: rep.tailSize,
+          tailSurvival: rep.tailSurvival,
+          diff: rep.diff,
+          tolerance: rep.tolerance,
+          withinTolerance: rep.withinTolerance,
+          dispatchedMatch: rep.dispatchedMatch,
+          centralizedDispatched: rep.centralizedDispatched,
+          distributedDispatched: rep.distributedDispatched,
+          centralizedMs: rep.centralized.elapsedMs,
+          distributedMs: rep.distributed.elapsedMs,
+          workOrders: rep.centralized.dispatched.slice(0, 12),
+          workOrderCount: rep.centralized.dispatched.length,
+        });
+      }
+
+      if (p === "/api/intake/submit" && req.method === "POST") {
+        const svc = getService();
+        const body = (await readBody(req)) as { sets?: number[] };
+        const submitted = await svc.submitCalibrationSets(body.sets ?? []);
+        return json(res, 200, submitted[0] ?? { version: svc.intakeState().version, workOrders: svc.currentDispatch() });
+      }
+
+      if (p === "/api/intake/wave" && req.method === "POST") {
+        const svc = getService();
+        const body = (await readBody(req)) as { count?: number };
+        const rep = await svc.throughputWave(body.count ?? INTAKE_WAVE);
+        return json(res, 200, rep);
+      }
+
+      if (p === "/api/dispatch") {
+        const svc = getService();
+        const orders = svc.currentDispatch();
+        return json(res, 200, {
+          state: svc.intakeState(),
+          count: orders.reduce((n, o) => n + o.boxes.length, 0),
+          workOrders: orders.slice(0, 40),
+          orderCount: orders.length,
+        });
       }
 
       if (p.startsWith("/api/")) return json(res, 404, { error: "unknown endpoint" });

@@ -50,6 +50,17 @@ export function unflattenWeights(flat: Float64Array): WeightArrays {
   return weightsFromFlat(flat.slice());
 }
 
+/** Independent copy of a weight bundle, so a starting snapshot can be handed to
+ *  both the centralized and distributed paths without either mutating it. */
+export function cloneWeights(W: WeightArrays): WeightArrays {
+  return {
+    w: new Float64Array(W.w),
+    b: new Float64Array(W.b),
+    u: new Float64Array(W.u),
+    ub: new Float64Array(W.ub),
+  };
+}
+
 function gradBuffers(): WeightArrays {
   return {
     w: new Float64Array(C * FEATURES),
@@ -72,14 +83,16 @@ function shipRows(rows: readonly PreparedRow[]): Array<Omit<PreparedRow, "feats"
   }));
 }
 
-/** Centralized reference (single thread, flat plan). */
+/** Centralized reference (single thread, flat plan). `init` lets an incremental
+ *  run start from a pre-change weight snapshot instead of a fresh init. */
 export function trainReference(
   rows: readonly PreparedRow[],
   plan: readonly GlobalBatch[],
   seed = 1234,
+  init?: WeightArrays,
 ): TrainResult {
   const t0 = performance.now();
-  const W = makeWeights(seed);
+  const W = init ? cloneWeights(init) : makeWeights(seed);
   const g = gradBuffers();
   const consumed = new Map<number, number>();
   let totalLoss = 0;
@@ -141,13 +154,14 @@ export async function trainDistributed(
   ownedMask: Int32Array | Uint8Array,
   seats: number,
   seed = 1234,
+  init?: WeightArrays,
 ): Promise<TrainResult> {
   if (seats <= 1) {
     // Single-seat is the reference itself; still go through the worker loop so
     // the reported path is consistent.
   }
   const t0 = performance.now();
-  const W = makeWeights(seed);
+  const W = init ? cloneWeights(init) : makeWeights(seed);
   const workers = await spawnSeats(rows, plan, ownedMask, seats);
   const recomputePooled = gradBuffers();
   void recomputePooled;

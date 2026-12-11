@@ -97,6 +97,45 @@
     <div class="speed-bar" id="speed-bar"><span class="speed-fill" id="speed-fill"></span></div>
     <div class="speed-text" id="speed-text">待运行</div>
   </section>
+
+  <!-- 6. Re-scan intake -->
+  <section class="card" id="panel-intake">
+    <div class="card-head">
+      <h2>⑥ 补扫受理窗口 · 校准样本 → 就地更新 → 派工单</h2>
+      <span class="hint">30 套带清晰度标记的票图 · 人工确认字行 · 达不到识读门槛的行框直接派补扫</span>
+    </div>
+
+    <div class="intake-calib">
+      <div class="calib-head">
+        <span class="calib-title">校准样本 <b id="calib-count">—</b> 套</span>
+        <span class="calib-note">勾选要提交的人工确认字行（同一张纸的第二次曝光以「对照」标注）</span>
+      </div>
+      <div class="calib-grid" id="calib-grid"></div>
+    </div>
+
+    <div class="row">
+      <button class="primary" id="btn-intake-submit">提交校准样本 · 就地更新</button>
+      <button id="btn-intake-compare">跑集中 / 两席 两步对照</button>
+      <button id="btn-intake-wave">200 份补拍并发压测</button>
+      <span class="intake-ver">模型版本 v<span id="intake-version">0</span></span>
+    </div>
+
+    <div class="intake-metrics" id="intake-metrics">
+      <div class="metric"><span class="k">步数 / 尾批行数</span><span class="v" id="inc-steps">—</span></div>
+      <div class="metric"><span class="k">留出后验最大差</span><span class="v" id="inc-diff">—</span></div>
+      <div class="metric"><span class="k">派发行框（集中 / 两席）</span><span class="v" id="inc-dispatch">—</span></div>
+      <div class="metric"><span class="k">派工单一致性</span><span class="v" id="inc-match">—</span></div>
+      <div class="verdict" id="inc-verdict">待运行</div>
+    </div>
+
+    <div class="intake-result" id="intake-result"></div>
+
+    <div class="dispatch-head">
+      <span class="dispatch-title">补扫派工单 <b id="dispatch-count">—</b> 个行框</span>
+      <span class="dispatch-note" id="dispatch-note">识读门槛：行得分 &lt; 0.5 判为需重拍</span>
+    </div>
+    <div class="dispatch-grid" id="dispatch-grid"></div>
+  </section>
 </main>
 
 <footer>

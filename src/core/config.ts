@@ -68,4 +68,33 @@ export const TRAIN = {
 export const SPEED_BUDGET_MS = 12_000;
 export const SPEED_CORES = 4;
 
+// --- re-scan intake (补扫受理窗口) -----------------------------------------
+
+/** Calibration image sets the archivist can submit (30 套带清晰度标记的票图). */
+export const NUM_CALIBRATION_SETS = 30;
+/** Distinct physical papers among those 30 images; the remaining one set is a
+ *  second exposure of the first paper (对照件). */
+export const CALIBRATION_PAPERS = 29;
+/** The one calibration set printed so faintly it is submitted as an
+ *  already-confirmed faint line (drives the single-row tail batch). */
+export const CALIBRATION_FAINT_SET = 27;
+
+/** Contract: incremental 2-step update, centralized vs 2-seat, per-item
+ *  posterior gap on the held-out rows must satisfy |gap| <= 0.00025. */
+export const INCREMENTAL_SCORE_TOLERANCE = 0.00025;
+/** Seats used for the distributed incremental update (分两席). */
+export const INTAKE_SEATS = 2;
+/** Row score below this is "still not recognizable" -> dispatch a re-scan
+ *  work order. 0.5 sits cleanly between the usable (grade 1) and
+ *  needs-review / illegible bands of the bench model. */
+export const RECOGNITION_THRESHOLD = 0.5;
+/** Concurrency stress: 200 re-shot images arriving together. */
+export const INTAKE_WAVE = 200;
+/** User-visible latency budget for a 200-image wave on 4 cores. */
+export const INTAKE_BUDGET_MS = 1_000;
+/** Cores the live intake window may use. */
+export const INTAKE_CORES = 4;
+/** Window that coalesces a burst of simultaneous submissions into one update. */
+export const INTAKE_COALESCE_MS = 40;
+
 export const NUM_CLASSES_EXPORT = NUM_CLASSES;

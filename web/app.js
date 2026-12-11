@@ -184,6 +184,144 @@ async function runBench() {
   $("#btn-bench").disabled = false;
 }
 
+/* ---------- panel 6: re-scan intake ---------- */
+
+const intakeState = { selected: new Set() };
+
+async function loadIntake() {
+  const data = await api("/api/intake");
+  const grid = $("#calib-grid");
+  grid.innerHTML = data.sets
+    .map((s) => {
+      intakeState.selected.add(s.setIndex);
+      const tags = [];
+      if (s.isSecondExposure) tags.push(`<span class="calib-tag reexp">对照件</span>`);
+      if (s.isFaint) tags.push(`<span class="calib-tag faint">极淡</span>`);
+      return `
+      <label class="calib-set">
+        <input type="checkbox" data-set="${s.setIndex}" checked />
+        <span class="calib-body">
+          <span class="calib-line">
+            <span class="badge g${s.grade}">清晰度 ${s.grade}</span>
+            <span class="calib-txt">${escapeHtml(s.text)}</span>
+          </span>
+          <span class="calib-meta">票 ${s.receiptId} · L${s.lineIndex + 1} ${tags.join("")}</span>
+        </span>
+      </label>`;
+    })
+    .join("");
+  grid.querySelectorAll("input[type=checkbox]").forEach((el) => {
+    el.addEventListener("change", () => {
+      const idx = Number(el.dataset.set);
+      if (el.checked) intakeState.selected.add(idx);
+      else intakeState.selected.delete(idx);
+    });
+  });
+  $("#calib-count").textContent = String(data.sets.length);
+  $("#dispatch-note").textContent = `识读门槛：行得分 < ${data.threshold} 判为需重拍`;
+  $("#intake-version").textContent = String(data.state.version);
+  await refreshDispatch();
+}
+
+async function refreshDispatch() {
+  const d = await api("/api/dispatch");
+  $("#intake-version").textContent = String(d.state.version);
+  $("#dispatch-count").textContent = String(d.count);
+  renderDispatch(d.workOrders);
+}
+
+function renderDispatch(orders) {
+  const grid = $("#dispatch-grid");
+  if (!orders.length) {
+    grid.innerHTML = `<div class="dispatch-empty">当前没有低于识读门槛的行框。</div>`;
+    return;
+  }
+  grid.innerHTML = orders
+    .slice(0, 24)
+    .map(
+      (o) => `
+      <div class="dispatch-order">
+        <div class="do-head">票 ${o.receiptId} <span>${o.boxes.length} 个行框</span></div>
+        <div class="do-boxes">
+          ${o.boxes
+            .map(
+              (b) => `
+            <div class="do-box">
+              <span class="ln">L${b.lineIndex + 1}</span>
+              <span class="badge g${b.grade}">淡${b.grade}</span>
+              <span class="score">${fmt(b.score, 3)}</span>
+            </div>`,
+            )
+            .join("")}
+        </div>
+      </div>`,
+    )
+    .join("");
+}
+
+async function submitIntake() {
+  const btn = $("#btn-intake-submit");
+  btn.disabled = true;
+  const t0 = performance.now();
+  const sets = [...intakeState.selected].sort((a, b) => a - b);
+  const r = await api("/api/intake/submit", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ sets }),
+  });
+  const wall = performance.now() - t0;
+  $("#intake-version").textContent = String(r.version);
+  $("#intake-result").innerHTML =
+    `<span class="ok-line">已就地更新 · 提交 <b>${r.submittedRows}</b> 行 / ${r.submittedImages} 套` +
+    ` · ${r.steps} 步（尾批 ${r.tailSize} 行）· 更新 ${fmt(r.updateMs, 0)}ms · 端到端 ${fmt(wall, 0)}ms` +
+    ` · 本轮派发行框变化 <b>${r.dispatchedDelta >= 0 ? "+" : ""}${r.dispatchedDelta}</b></span>`;
+  renderDispatch(r.workOrders.slice(0, 24));
+  $("#dispatch-count").textContent = String(r.dispatched);
+  btn.disabled = false;
+}
+
+async function compareIntake() {
+  const btn = $("#btn-intake-compare");
+  btn.disabled = true;
+  const r = await api("/api/intake/compare", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({}),
+  });
+  $("#inc-steps").textContent = `${r.steps} 步 / ${r.tailSize} 行`;
+  $("#inc-diff").textContent = sci(r.diff.maxAbsDiff);
+  $("#inc-dispatch").textContent = `${r.centralizedDispatched} / ${r.distributedDispatched}`;
+  $("#inc-match").textContent = r.dispatchedMatch ? "完全吻合 ✓" : "不一致 ✗";
+  const v = $("#inc-verdict");
+  const pass = r.withinTolerance && r.dispatchedMatch;
+  v.textContent = pass ? `差 ≤ ${r.tolerance} ✓` : "超差 ✗";
+  v.className = "verdict " + (pass ? "pass" : "fail");
+  $("#intake-result").innerHTML =
+    `<span class="ok-line">两步增量：集中 ${fmt(r.centralizedMs, 0)}ms · 两席 ${fmt(r.distributedMs, 0)}ms` +
+    ` · 尾批仅含最淡一行（生存率 ${fmt(r.tailSurvival, 3)}）· ${r.diff.items} 条留出后验逐项对比</span>`;
+  renderDispatch(r.workOrders);
+  btn.disabled = false;
+}
+
+async function runIntakeWave() {
+  const btn = $("#btn-intake-wave");
+  btn.disabled = true;
+  $("#intake-result").innerHTML = `<span class="ok-line">200 份补拍涌入中…</span>`;
+  const r = await api("/api/intake/wave", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ count: 200 }),
+  });
+  $("#intake-version").textContent = String(r.version);
+  $("#dispatch-count").textContent = String(r.dispatched);
+  $("#intake-result").innerHTML =
+    `<span class="${r.withinBudget ? "ok-line" : "bad-line"}">${r.images} 份补拍 / ${r.batches} 次提交 合并为 1 次更新` +
+    ` · 端到端 <b>${fmt(r.elapsedMs, 0)}ms</b>（上限 1000ms）· ${r.withinBudget ? "页面可见 ✓" : "超时 ✗"}` +
+    ` · 派工单 ${r.dispatched} 个行框</span>`;
+  await refreshDispatch();
+  btn.disabled = false;
+}
+
 /* ---------- wiring ---------- */
 
 function bindSeg(sel, onClick) {
@@ -248,8 +386,21 @@ async function init() {
 
   $("#btn-bench").addEventListener("click", runBench);
 
+  // intake
+  $("#btn-intake-submit").addEventListener("click", () => submitIntake().catch(showError));
+  $("#btn-intake-compare").addEventListener("click", () => compareIntake().catch(showError));
+  $("#btn-intake-wave").addEventListener("click", () => runIntakeWave().catch(showError));
+
   // auto-run the reprint panel once so it is populated
   await runReprint();
+
+  // calibration window: list sets + show the current dispatch
+  await loadIntake();
+}
+
+function showError(err) {
+  console.error(err);
+  $("#intake-result").innerHTML = `<span class="bad-line">${escapeHtml(err.message)}</span>`;
 }
 
 init().catch((err) => {
